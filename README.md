@@ -1,6 +1,6 @@
 # 5S Shop Shift
 
-A short browser game that teaches the lean **5S** method of workplace organization. You take over the messiest workshop in town and fix it one S at a time.
+An 80s-arcade-style browser game that teaches the lean **5S** method of workplace organization. You take over the messiest workshop in town and fix it one S at a time.
 
 | Stage | S | What you do | What it teaches |
 |---|---|---|---|
@@ -11,6 +11,10 @@ A short browser game that teaches the lean **5S** method of workplace organizati
 | 5 | **Sustain** (Shitsuke) | Keep the 5S score up for 8 weeks using daily shines and team coaching | Habits beat firefighting |
 
 Each stage opens with what the S means and why it matters, and closes with a key takeaway and a "try it at work" tip. Finish all five for a printable certificate.
+
+## Arcade features
+
+Neon CRT look with scanlines, a pixel font, 8-bit pixel sprites, chiptune sound effects, GET READY countdowns, points for every stage, and a local high-score table with three-letter initials.
 
 ## Play
 

@@ -42,12 +42,84 @@
       o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur); o.stop(actx.currentTime + dur);
     } catch (e) { /* audio not available */ }
   }
+  const seq = (notes, step = 0.07, type = 'square', vol = 0.035) => notes.forEach((f, i) => setTimeout(() => f && beep(f, step * 1.1, type, vol), i * step * 1000));
   const sfx = {
-    good: () => { beep(660, 0.07); setTimeout(() => beep(880, 0.09), 70); },
-    bad: () => beep(180, 0.18, 'square', 0.04),
-    tick: () => beep(1200, 0.03, 'triangle', 0.03),
-    win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.14), i * 110)),
+    good: () => seq([988, 1319], 0.05),
+    bad: () => seq([220, 165, 110], 0.07, 'sawtooth', 0.03),
+    tick: () => beep(1568, 0.025, 'square', 0.02),
+    coin: () => seq([988, 1319, 1319, 1319], 0.06),
+    ready: () => beep(784, 0.12, 'square', 0.04),
+    go: () => beep(1568, 0.25, 'square', 0.04),
+    win: () => seq([523, 659, 784, 1047, 0, 784, 1047, 1047], 0.09),
+    fanfare: () => seq([392, 523, 659, 784, 659, 784, 1047, 0, 1047, 1175, 1319, 1568], 0.1),
   };
+
+  // ---------- pixel-art sprites ----------
+  // Every emoji in the game is redrawn at 16x16 pixels and scaled up with crisp edges,
+  // which gives the whole cabinet a chunky 8-bit sprite look.
+  const EMOJI_RE = /(\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*\uFE0F?)/gu;
+  const spriteCache = new Map();
+  function sprite(ch) {
+    if (spriteCache.has(ch)) return spriteCache.get(ch);
+    let url = null;
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const g = c.getContext('2d');
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '14px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif';
+      g.fillText(ch, 8, 9);
+      const data = g.getImageData(0, 0, 16, 16).data;
+      let any = false; for (let i = 3; i < data.length; i += 4) if (data[i] > 0) { any = true; break; }
+      if (any) url = c.toDataURL();
+    } catch (e) { url = null; }
+    spriteCache.set(ch, url);
+    return url;
+  }
+  function pxify(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { pxText(root); return; }
+    if (root.nodeType !== 1 || root.closest('input,textarea,script,style,.no-px')) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = []; let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    nodes.forEach(pxText);
+  }
+  function pxText(node) {
+    const t = node.nodeValue;
+    if (!t || !node.parentNode) return;
+    EMOJI_RE.lastIndex = 0;
+    if (!EMOJI_RE.test(t)) return;
+    if (node.parentNode.closest && node.parentNode.closest('input,textarea,.no-px')) return;
+    const frag = document.createDocumentFragment();
+    let last = 0; EMOJI_RE.lastIndex = 0; let m;
+    while ((m = EMOJI_RE.exec(t))) {
+      const url = sprite(m[0]);
+      if (!url) continue;
+      if (m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
+      const img = document.createElement('img'); img.className = 'px'; img.src = url; img.alt = m[0]; img.draggable = false;
+      frag.appendChild(img); last = m.index + m[0].length;
+    }
+    if (last === 0) return;
+    if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  }
+  new MutationObserver((muts) => {
+    muts.forEach((mu) => {
+      if (mu.type === 'characterData') pxText(mu.target);
+      else mu.addedNodes.forEach((nd) => pxify(nd));
+    });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  pxify(document.body);
+
+  function floaty(text, el) {
+    if (!el || !el.getBoundingClientRect) return;
+    const r = el.getBoundingClientRect();
+    const f = document.createElement('div');
+    f.className = 'floaty'; f.textContent = text;
+    f.style.left = (r.left + r.width / 2 - 20) + 'px'; f.style.top = (r.top) + 'px';
+    document.body.appendChild(f); setTimeout(() => f.remove(), 900);
+  }
+  const pad = (n) => String(Math.max(0, Math.round(n))).padStart(6, '0');
   const soundBtn = document.getElementById('soundBtn');
   const paintSound = () => { soundBtn.textContent = soundOn ? '🔊' : '🔇'; };
   soundBtn.onclick = () => { soundOn = !soundOn; localStorage.setItem('5s-sound', soundOn ? 'on' : 'off'); paintSound(); };
@@ -57,13 +129,27 @@
   let results = {};
   try { results = JSON.parse(localStorage.getItem('5s-results') || '{}'); } catch (e) { results = {}; }
   function saveResult(id, res) {
-    const prev = results[id];
-    if (!prev || res.stars >= prev.stars) results[id] = res;
+    const prev = results[id] || { stars: 0, points: 0 };
+    results[id] = { stars: Math.max(prev.stars || 0, res.stars), points: Math.max(prev.points || 0, res.points || 0) };
     localStorage.setItem('5s-results', JSON.stringify(results));
     paintStars();
   }
   function totalStars() { return Object.values(results).reduce((s, r) => s + (r.stars || 0), 0); }
-  function paintStars() { document.getElementById('starTotal').textContent = '★ ' + totalStars() + ' / 15'; }
+  function totalPoints() { return Object.values(results).reduce((s, r) => s + (r.points || 0), 0); }
+  let hiscores = [];
+  try { hiscores = JSON.parse(localStorage.getItem('5s-hiscores') || '[]'); } catch (e) { hiscores = []; }
+  if (!hiscores.length) hiscores = [
+    { n: 'SEN', s: 42000 }, { n: 'KAI', s: 35000 }, { n: 'ZEN', s: 28000 }, { n: 'LEN', s: 21000 }, { n: 'MUD', s: 9000 },
+  ];
+  const topScore = () => Math.max(totalPoints(), ...hiscores.map((h) => h.s));
+  function paintStars() {
+    document.getElementById('starTotal').textContent = '⭐' + totalStars() + '/15';
+    document.getElementById('scoreTotal').textContent = '1UP ' + pad(totalPoints()) + '  HI ' + pad(topScore());
+  }
+  function hiTable(highlight = -1) {
+    return `<table class="hiscores">${hiscores.slice(0, 5).map((h, i) =>
+      `<tr class="${i === highlight ? 'me' : ''}"><td>${i + 1}${['ST', 'ND', 'RD', 'TH', 'TH'][i]}</td><td>${pad(h.s)}</td><td>${h.n}</td></tr>`).join('')}</table>`;
+  }
   paintStars();
 
   // ---------- stage content ----------
@@ -120,10 +206,10 @@
   function home() {
     const cards = STAGES.map((s) => {
       const r = results[s.id];
-      return `<button class="stage-card" style="background:${s.color}" data-id="${s.id}">
+      return `<button class="stage-card" style="color:${s.color};border-color:${s.color}" data-id="${s.id}">
         <span class="ico">${s.icon}</span>
         <div class="num">${s.n}</div>
-        <div class="nm">${s.en}</div>
+        <div class="nm">${s.en.toUpperCase()}</div>
         <div class="jp">${s.jp}</div>
         <div class="stars">${r ? starStr(r.stars) : ''}</div>
       </button>`;
@@ -133,14 +219,20 @@
     render(`
       <section class="hero">
         <div style="font-size:3.4rem">🧰</div>
-        <h1>5S Shop Shift</h1>
-        <p class="tag">You just took over the messiest workshop in town. Learn the five S's of lean workplace organization, one shift at a time, and turn chaos into a shop that runs itself.</p>
-        <div class="row" style="justify-content:center">
-          <button class="btn big" id="startBtn">${Object.keys(results).length ? 'Continue: ' + next.n + '. ' + next.en : '▶ Start your shift'}</button>
-          ${allDone ? '<button class="btn big good" id="certBtn">🏅 Your certificate</button>' : ''}
+        <h1>5S SHOP<br>SHIFT</h1>
+        <div class="sub no-px">© 1986 LEAN MACHINE ARCADE</div>
+        <p class="tag">You just took over the messiest workshop in town. Master the five S's of workplace organization, one stage at a time, and rack up a high score.</p>
+        <div class="press blink">PRESS START</div>
+        <div class="row" style="justify-content:center;margin-top:10px">
+          <button class="btn big" id="startBtn">${Object.keys(results).length ? '▶ CONTINUE: STAGE ' + next.n : '▶ 1 PLAYER START'}</button>
+          ${allDone ? '<button class="btn big good" id="certBtn">🏅 ENTER HIGH SCORE</button>' : ''}
         </div>
       </section>
       <div class="stage-map">${cards}</div>
+      <div class="panel center" style="border-color:var(--magenta);margin-bottom:22px">
+        <h2 style="color:var(--magenta)">HIGH SCORES</h2>
+        ${hiTable()}
+      </div>
       <div class="panel">
         <h2>What is 5S?</h2>
         <p>5S is a method for organizing a workplace so that work is safe, fast, and easy to see. It comes from Japanese manufacturing and is a foundation of lean. Each step builds on the one before it.</p>
@@ -148,7 +240,7 @@
         <p class="muted small">Play the stages in order for the full story, or jump to any stage from the map above. Your stars are saved in this browser.</p>
       </div>
     `);
-    $('#startBtn').onclick = () => intro(next.id);
+    $('#startBtn').onclick = () => { sfx.coin(); intro(next.id); };
     if ($('#certBtn')) $('#certBtn').onclick = finale;
     $$('.stage-card').forEach((b) => { b.onclick = () => intro(b.dataset.id); });
   }
@@ -181,17 +273,35 @@
         </div>
         <div class="box" style="border-color:${s.color}"><h3>How to play</h3><p>${s.how}</p></div>
         <div class="row" style="margin-top:16px">
-          <button class="btn ghost" id="backBtn">← Map</button>
+          <button class="btn ghost" id="backBtn">◀ MAP</button>
           <span class="spacer"></span>
           <button class="btn big" id="goBtn" style="background:${s.color}">Start stage ${s.n}</button>
         </div>
       </div>
     `);
     $('#backBtn').onclick = home;
-    $('#goBtn').onclick = () => s.run(s);
+    $('#goBtn').onclick = () => getReady(s);
+  }
+
+  function getReady(s) {
+    clearScreen();
+    const ov = document.createElement('div');
+    ov.className = 'ready';
+    document.body.appendChild(ov);
+    const steps = [`STAGE ${s.n}`, 'GET READY', '3', '2', '1', 'GO!'];
+    let k = 0;
+    const tickR = () => {
+      if (k >= steps.length) { ov.remove(); s.run(s); return; }
+      ov.innerHTML = `<div class="big">${steps[k]}</div><div class="sm">${k < 2 ? s.en.toUpperCase() + ' · ' + s.jp : ''}</div>`;
+      (steps[k] === 'GO!' ? sfx.go : sfx.ready)();
+      k++;
+      setTimeout(tickR, k <= 2 ? 750 : 500);
+    };
+    tickR();
   }
 
   function debrief(s, res) {
+    res.points = Math.max(0, Math.round(res.points || 0));
     saveResult(s.id, res);
     sfx.win();
     const idx = STAGES.indexOf(s);
@@ -199,10 +309,11 @@
     render(`
       <div class="panel center">
         <span class="s-badge" style="background:${s.color}">${s.n}</span>
-        <h1 style="margin-top:10px">${s.en} complete!</h1>
+        <h1 style="margin-top:14px">STAGE ${s.n} CLEAR!</h1>
         <div class="stars-big" style="color:#e0a800">${starStr(res.stars)}</div>
         <ul class="stat-list" style="max-width:460px;margin:14px auto;text-align:left">
           ${res.stats.map(([k, v]) => `<li><span>${k}</span><strong>${v}</strong></li>`).join('')}
+          <li class="total"><span>SCORE</span><span>${pad(res.points)}</span></li>
         </ul>
         ${res.note ? `<p><em>${res.note}</em></p>` : ''}
       </div>
@@ -211,15 +322,15 @@
         <div class="box"><h3>Try it at work</h3><p>${s.atWork}</p></div>
       </div>
       <div class="row">
-        <button class="btn ghost" id="mapBtn">← Map</button>
-        <button class="btn ghost" id="againBtn">↻ Play again</button>
+        <button class="btn ghost" id="mapBtn">◀ MAP</button>
+        <button class="btn ghost" id="againBtn">PLAY AGAIN</button>
         <span class="spacer"></span>
-        ${nextS ? `<button class="btn big" id="nextBtn" style="background:${nextS.color}">Next: ${nextS.n}. ${nextS.en} →</button>`
-                : '<button class="btn big good" id="nextBtn">🏅 Finish your shift</button>'}
+        ${nextS ? `<button class="btn big" id="nextBtn" style="background:${nextS.color}">Next: ${nextS.n}. ${nextS.en} ▶</button>`
+                : '<button class="btn big good" id="nextBtn">🏅 Finish: enter high score</button>'}
       </div>
     `);
     $('#mapBtn').onclick = home;
-    $('#againBtn').onclick = () => s.run(s);
+    $('#againBtn').onclick = () => getReady(s);
     $('#nextBtn').onclick = () => (nextS ? intro(nextS.id) : finale());
   }
 
@@ -227,7 +338,13 @@
     const total = totalStars();
     const rank = total >= 14 ? '5S Sensei' : total >= 11 ? '5S Champion' : total >= 7 ? '5S Practitioner' : '5S Apprentice';
     const date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    const pts = totalPoints();
     render(`
+      <div class="panel center" style="border-color:var(--magenta);margin-bottom:20px">
+        <h1 style="color:var(--magenta)">GAME COMPLETE</h1>
+        <p>FINAL SCORE: <strong>${pad(pts)}</strong></p>
+        <div id="hiArea"></div>
+      </div>
       <div class="cert">
         <div style="font-size:3rem">🏅</div>
         <h1>Certificate of 5S</h1>
@@ -240,16 +357,37 @@
         <p class="muted">${date}</p>
       </div>
       <div class="row no-print" style="margin-top:14px">
-        <button class="btn ghost" id="mapBtn">← Map</button>
+        <button class="btn ghost" id="mapBtn">◀ MAP</button>
         <span class="spacer"></span>
         <button class="btn ghost" id="resetBtn">Reset progress</button>
         <button class="btn" id="printBtn">🖨️ Print certificate</button>
       </div>
     `);
     $('#nameIn').oninput = (e) => localStorage.setItem('5s-name', e.target.value);
+    sfx.fanfare();
+    const hiArea = $('#hiArea');
+    const qualifies = pts > 0 && (hiscores.length < 5 || pts > hiscores[Math.min(4, hiscores.length - 1)].s) && !localStorage.getItem('5s-entered-' + pts);
+    if (qualifies) {
+      hiArea.innerHTML = `<p class="blink" style="color:var(--yellow)">NEW HIGH SCORE!</p><p>ENTER YOUR INITIALS</p>
+        <input class="initials" id="ini" maxlength="3" autocomplete="off" /> <button class="btn" id="iniBtn">OK</button>`;
+      const save = () => {
+        const n = ($('#ini').value || 'AAA').toUpperCase().replace(/[^A-Z0-9]/g, '').padEnd(3, 'A').slice(0, 3);
+        hiscores.push({ n, s: pts }); hiscores.sort((a, b) => b.s - a.s); hiscores = hiscores.slice(0, 5);
+        localStorage.setItem('5s-hiscores', JSON.stringify(hiscores));
+        localStorage.setItem('5s-entered-' + pts, '1');
+        sfx.coin();
+        hiArea.innerHTML = hiTable(hiscores.findIndex((h) => h.n === n && h.s === pts));
+        paintStars();
+      };
+      $('#iniBtn').onclick = save;
+      $('#ini').addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+      $('#ini').focus();
+    } else {
+      hiArea.innerHTML = hiTable();
+    }
     $('#mapBtn').onclick = home;
     $('#printBtn').onclick = () => window.print();
-    $('#resetBtn').onclick = () => { results = {}; localStorage.removeItem('5s-results'); paintStars(); home(); };
+    $('#resetBtn').onclick = () => { results = {}; localStorage.removeItem('5s-results'); paintStars(); home(); }; // high scores are kept
   }
 
   document.getElementById('homeBtn').onclick = home;
@@ -315,7 +453,7 @@
       if (done) return;
       const it = items[i];
       const ok = keep === it.keep;
-      if (ok) { correct++; sfx.good(); toast('✔ ' + it.why, 'good', 1800); }
+      if (ok) { correct++; sfx.good(); floaty('+100', $('#card')); toast('✔ ' + it.why, 'good', 1800); }
       else { sfx.bad(); toast((it.keep ? '✘ You need that one. ' : '✘ That should be red-tagged. ') + it.why, 'bad', 2600); }
       if (!keep) redCount++;
       const span = document.createElement('span');
@@ -334,6 +472,7 @@
       const clutter = SORT_ITEMS.filter((x) => !x.keep).length;
       after(() => debrief(s, {
         stars,
+        points: correct * 100 + Math.max(0, Math.round((LIMIT - t) / 1000)) * 10,
         stats: [
           ['Correct decisions', `${correct} / ${n}`],
           ['Items red-tagged', `${redCount}`],
@@ -419,7 +558,7 @@
         const el = e.target.closest(selector);
         if (!el || k >= fetchNames.length) return;
         if (el.dataset.name === fetchNames[k].name) {
-          sfx.good(); k++;
+          sfx.good(); floaty('GOT IT', el); k++;
           el.style.visibility = el.classList.contains('slot') ? '' : 'hidden';
           if (el.classList.contains('slot')) { el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 300); }
           if (k >= fetchNames.length) { const ms = performance.now() - t0; clearScreenTimersSoon(); toast('Found them all in ' + fmt(ms), 'good'); setTimeout(() => done(ms), 900); }
@@ -501,11 +640,12 @@
             <div class="box"><h3>Shadow board</h3><div class="big" style="color:var(--good)">${fmt(afterTime)}</div></div>
           </div>
           <p>${faster > 0 ? `You found the same five tools <strong>${faster}% faster</strong>. Now picture that saving on every search, by every person, every shift.` : 'You were quick both times! In a real shop, the messy pile also changes every day, while the shadow board stays the same for everyone.'}</p>
-          <button class="btn big" id="cont" style="background:${s.color}">See results →</button>
+          <button class="btn big" id="cont" style="background:${s.color}">See results ▶</button>
         </div>
       `);
       $('#cont').onclick = () => debrief(s, {
         stars,
+        points: Math.max(0, 10 - mistakes) * 100 + faster * 10,
         stats: [
           ['Search time before', fmt(beforeTime)],
           ['Search time after', fmt(afterTime)],
@@ -587,7 +727,7 @@
     function tag(i) {
       const p = probAt[i];
       if (p && dirt[i] === 0 && !p.tagged) {
-        p.tagged = true; sfx.good();
+        p.tagged = true; sfx.good(); floaty('+250', tiles[i]);
         toast(p.leak ? '🏷️ Leak tagged and fixed at the source. No more new mess!' : `🏷️ ${p.name} tagged for repair.`, 'good');
         paintTile(i); updateHud();
       }
@@ -630,6 +770,7 @@
       const stars = t < 40000 ? 3 : t < 65000 ? 2 : 1;
       after(() => debrief(s, {
         stars,
+        points: PROBLEMS.length * 250 + Math.max(0, Math.round((90000 - t) / 1000)) * 20,
         stats: [
           ['Hidden problems found', `${PROBLEMS.length} / ${PROBLEMS.length}`],
           ['Tiles the leak re-dirtied', String(redirtied)],
@@ -698,7 +839,7 @@
         });
         (pickedRight === 4 ? sfx.good : sfx.bad)();
         toast(pickedRight === 4 ? 'Perfect standard: specific and visual!' : `${pickedRight} of 4 were strong. The green cards show the strongest rules.`, pickedRight === 4 ? 'good' : '', 2600);
-        $('#submit').textContent = 'Use the standard to audit →';
+        $('#submit').textContent = 'Audit with it ▶';
       };
     }
 
@@ -748,6 +889,7 @@
       const stars = pts >= 6 ? 3 : pts >= 4 ? 2 : 1;
       debrief(s, {
         stars,
+        points: pickedRight * 250 + Math.max(0, 5 - misclicks) * 100 + Math.max(0, Math.round((60000 - auditTime) / 1000)) * 10,
         stats: [
           ['Strong rules chosen', `${pickedRight} / 4`],
           ['Deviations found', `${totalDiffs} / ${totalDiffs}`],
@@ -815,6 +957,7 @@
     $('#floor').addEventListener('click', (e) => {
       const b = e.target.closest('.probbtn'); if (!b || over) return;
       const a = Number(b.closest('.area').dataset.a);
+      floaty('+10', b);
       probs[a].splice(Number(b.dataset.k), 1);
       fixed++; score = Math.min(100, score + 1.5); sfx.good(); paintArea(a);
     });
@@ -874,6 +1017,7 @@
       if (!survived) toast('📉 The shop slid back into chaos. Habits matter!', 'bad', 2600);
       after(() => debrief(s, {
         stars,
+        points: Math.round(avg) * 30 + fixed * 10 + (survived ? 500 : 0),
         stats: [
           ['Weeks sustained', survived ? `${WEEKS} / ${WEEKS}` : `${lastWeek + 1} / ${WEEKS}`],
           ['Average 5S score', String(Math.round(avg))],
