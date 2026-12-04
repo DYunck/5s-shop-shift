@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>5S Shop Shift: a game about workplace organization</title>
+  <meta name="description" content="A short browser game that teaches the lean 5S method: Sort, Set in order, Shine, Standardize, Sustain." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧰</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <button class="link" id="homeBtn" title="Back to the shop floor map">🧰 5S Shop Shift</button>
+    <div class="topbar-right">
+      <span id="starTotal" title="Stars earned"></span>
+      <button class="icon" id="soundBtn" title="Sound on/off">🔊</button>
+    </div>
+  </header>
+  <main id="app" aria-live="polite"></main>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="game.js"></script>
+</body>
+</html>
